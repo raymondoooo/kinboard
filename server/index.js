@@ -419,6 +419,7 @@ function expandRecurring(row, windowStart, windowEnd) {
 
 // ── iCal feed helpers ──────────────────────────────────────────────────────
 const ical = require('node-ical');
+const games = require('./games');
 const feedCache = new Map(); // feedId → { fetchedAt, events }
 const FEED_CACHE_TTL = 3 * 60 * 1000; // 3 min — how quickly source-calendar edits appear
 
@@ -938,6 +939,8 @@ async function fetchFeedEvents(feed, reqStart, reqEnd, memberColors = {}, person
       console.error(`[feeds] skipped a bad event in ${feed.name || feed.url}: ${err.message}`);
     }
   }
+
+  if (games.isGoBound(feed.url)) games.tidyGameTitles(events);
 
   // A fetch that "succeeds" but comes back nearly empty is the failure mode
   // that actually bit a household: a feed briefly returned 1 event instead of
