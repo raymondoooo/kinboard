@@ -515,7 +515,7 @@
         emoji: item.querySelector('.f-emoji').value.trim(),
         never_share: item.querySelector('.f-never-share').checked,
       };
-      if (!/^https?:\/\//i.test(body.url)) throw new Error('valid URL required');
+      if (!/^(https?|webcals?):\/\//i.test(body.url)) throw new Error('valid URL required');
       const id = item.dataset.id;
       const res = id ? await api('PATCH', '/api/feeds/' + id, body)
                      : await api('POST', '/api/feeds', body);

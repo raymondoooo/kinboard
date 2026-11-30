@@ -249,3 +249,64 @@ test('API keys: read and write events, but cannot manage keys or the password', 
   assert.strictEqual((await owner('DELETE', `/api/keys/${id}`)).status, 404);
   assert.ok(!srv.log().includes(key), 'the key must not be logged');
 });
+
+test('feeds: a link is tried before it is saved, and a bad one says why', async (t) => {
+  const srv = await startServer(t);
+  const owner = await setUp(srv);
+
+  const soonIcs = soon().replace(/-/g, '');
+  const pages = {
+    '/team.ics': [200, 'text/calendar', `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:g1\r\nDTSTART:${soonIcs}T220000Z\r\nDTEND:${soonIcs}T233000Z\r\nSUMMARY:Varsity game\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`],
+    '/schedule': [200, 'text/html', '<!DOCTYPE html><html><head><title>Team schedule</title></head><body>Games</body></html>'],
+    '/notes.txt': [200, 'text/plain', 'just some text'],
+    '/blocked': [403, 'text/html', '<html><body>403 Forbidden</body></html>'],
+    '/gone.ics': [404, 'text/plain', 'not found'],
+  };
+  const http = require('node:http');
+  const feedSrv = http.createServer((req, res) => {
+    const [status, type, body] = pages[req.url] || [404, 'text/plain', ''];
+    res.writeHead(status, { 'content-type': type });
+    res.end(body);
+  });
+  await new Promise((r) => feedSrv.listen(0, '127.0.0.1', r));
+  t.after(() => feedSrv.close());
+  const at = (p) => `http://127.0.0.1:${feedSrv.address().port}${p}`;
+
+  const add = (url) => owner('POST', '/api/feeds', { body: { url, label: 'Team' } });
+  const cases = [
+    ['/schedule', /web page, not a calendar feed/],
+    ['/notes.txt', /doesn't return a calendar/],
+    ['/blocked', /refused Kinboard \(HTTP 403\)/],
+    ['/gone.ics', /no calendar at that address \(HTTP 404\)/],
+  ];
+  for (const [p, why] of cases) {
+    const r = await add(at(p));
+    assert.strictEqual(r.status, 422, p);
+    assert.match(r.json.error, why, p);
+  }
+  assert.strictEqual((await owner('GET', '/api/feeds')).json.feeds.length, 0, 'nothing bad was saved');
+
+  const good = await add(at('/team.ics'));
+  assert.strictEqual(good.status, 200, good.text);
+  const id = good.json.feed.id;
+  const events = (await owner('GET', '/api/events')).json.events;
+  assert.ok(events.some((e) => e.title === 'Varsity game'), 'the feed shows on the calendar');
+
+  // Changing the link is checked too; a failed change keeps the old link.
+  const bad = await owner('PATCH', `/api/feeds/${id}`, { body: { url: at('/schedule') } });
+  assert.strictEqual(bad.status, 422);
+  assert.match(bad.json.error, /^Link not changed: /);
+  assert.strictEqual((await owner('GET', '/api/feeds')).json.feeds[0].url, at('/team.ics'));
+
+  // Saving other fields doesn't re-check an unchanged link, even if its site
+  // is down right now.
+  pages['/team.ics'][0] = 503;
+  const renamed = await owner('PATCH', `/api/feeds/${id}`, { body: { url: at('/team.ics'), label: 'Varsity' } });
+  assert.strictEqual(renamed.status, 200, renamed.text);
+  pages['/team.ics'][0] = 200;
+
+  // webcal:// is how calendar apps hand out subscribe links.
+  const webcal = await add(at('/team.ics').replace(/^http:/, 'webcal:'));
+  assert.strictEqual(webcal.status, 422, 'webcal becomes https, which this plain-HTTP test server cannot answer');
+  assert.match(webcal.json.error, /could not reach|refused|error/);
+});
