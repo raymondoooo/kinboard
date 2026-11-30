@@ -1087,11 +1087,9 @@ function renderGrid() {
         // range shows in the detail popup on click.
         timeSpan.textContent = formatTime(ev.start);
         textSpan.appendChild(timeSpan);
-        if (ev.icon) {
-          textSpan.appendChild(document.createTextNode(' ' + ev.icon));
-        } else {
-          textSpan.appendChild(document.createTextNode(ev.title));
-        }
+        // The icon goes before the title, not instead of it: with only the
+        // icon, every game in a season looked the same until you clicked it.
+        textSpan.appendChild(document.createTextNode(ev.icon ? ` ${ev.icon} ${ev.title}` : ev.title));
       }
       evEl.appendChild(textSpan);
       evContainer.appendChild(evEl);
