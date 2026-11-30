@@ -491,6 +491,50 @@ async function fetchIcsText(url, timeoutMs) {
   }
 }
 
+// Calendar apps hand out subscribe links as webcal://, which is just https
+// under another name.
+function normalizeFeedUrl(raw) {
+  return String(raw || '').trim().replace(/^webcals?:\/\//i, 'https://');
+}
+
+// Try a feed before saving it. Without this a link that could never work (a
+// team's web page instead of its iCal link, or a site that turns us away) was
+// saved anyway and then failed on every refresh with nothing but a server log
+// line, so the calendar just quietly stayed empty. Returns null when the link
+// is a usable calendar, or a message that says what to do instead. Parses
+// only: recurrences aren't expanded here, so a hostile feed costs no more to
+// check than to download.
+async function checkFeedUrl(url) {
+  let text;
+  try {
+    text = await fetchIcsText(url, 10000);
+  } catch (err) {
+    const status = Number((/^HTTP (\d+)$/.exec(err.message) || [])[1]);
+    if (status === 401 || status === 403) {
+      return `the site refused Kinboard (HTTP ${status}). If this is a team or schedule web page, look for its "Subscribe" or "iCal" link instead; private links can also stop working when they are reset.`;
+    }
+    if (status === 404 || status === 410) return `there is no calendar at that address (HTTP ${status})`;
+    if (status) return `the site returned an error (HTTP ${status}); try again later`;
+    if (err.name === 'AbortError') return 'the site took longer than 10 seconds to answer';
+    const code = err.cause && err.cause.code;
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'that site could not be found; check the address';
+    return `could not reach that address (${(err.cause && err.cause.message) || err.message})`;
+  }
+  const head = text.replace(/^﻿/, '').trimStart().slice(0, 512);
+  if (!/^BEGIN:VCALENDAR/i.test(head)) {
+    if (/<(!doctype|html|head|body)\b/i.test(head)) {
+      return 'that link is a web page, not a calendar feed. Look on the page for "Subscribe", "iCal" or "Copy calendar link"; feed links often end in .ics.';
+    }
+    return "that link doesn't return a calendar (an iCal feed starts with BEGIN:VCALENDAR)";
+  }
+  try {
+    await ical.async.parseICS(text);
+  } catch (err) {
+    return `the calendar could not be read (${err.message})`;
+  }
+  return null;
+}
+
 // node-ical leaves an unparseable DTSTART as the raw *string* it found rather
 // than failing, so `ev.start` is not necessarily a Date. One `DTSTART:TBD` in a
 // school-district feed was enough to throw inside the expansion loop and hang
@@ -1357,11 +1401,13 @@ app.get('/api/feeds', auth.requireAuth, async (req, res) => {
 });
 
 app.post('/api/feeds', auth.requireAuth, async (req, res) => {
-  const url = (req.body.url || '').trim();
+  const url = normalizeFeedUrl(req.body.url);
   if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'Valid url required' });
   // Reject here as well as at fetch time, so a bad address fails while someone
   // is looking at the form rather than silently never syncing.
   try { assertFetchableUrl(url); } catch (err) { return res.status(400).json({ error: err.message }); }
+  const problem = await checkFeedUrl(url);
+  if (problem) return res.status(422).json({ error: `Not added: ${problem}` });
   const person = (req.body.person || req.body.member || '').trim().slice(0, 30) || null;
   let label = (req.body.label || '').trim().slice(0, 60);
   if (!label) { try { label = new URL(url).hostname; } catch { label = 'Calendar'; } }
@@ -1384,10 +1430,18 @@ app.post('/api/feeds', auth.requireAuth, async (req, res) => {
 
 app.patch('/api/feeds/:id', auth.requireAuth, async (req, res) => {
   const update = {};
-  if (typeof req.body.url === 'string' && /^https?:\/\//i.test(req.body.url.trim())) {
-    const u = req.body.url.trim();
+  const u = normalizeFeedUrl(req.body.url);
+  if (/^https?:\/\//i.test(u)) {
     try { assertFetchableUrl(u); } catch (err) { return res.status(400).json({ error: err.message }); }
-    update.url = u;
+    // Settings sends every field on every save, so only a link that actually
+    // changed is checked: renaming a feed shouldn't fail because its site is
+    // briefly down.
+    const current = db.raw.prepare('SELECT url FROM feeds WHERE id = ?').get(req.params.id);
+    if (current && current.url !== u) {
+      const problem = await checkFeedUrl(u);
+      if (problem) return res.status(422).json({ error: `Link not changed: ${problem}` });
+      update.url = u;
+    }
   }
   if (typeof req.body.label === 'string') {
     const l = req.body.label.trim().slice(0, 60);
@@ -1407,12 +1461,15 @@ app.patch('/api/feeds/:id', auth.requireAuth, async (req, res) => {
 
   const { data, error } = await db.from('feeds').update(update).eq('id', req.params.id).select().single();
   if (error) return dbError(res, error, 'Feed not found');
+  // The cached events came from the old link.
+  if (update.url) feedCache.delete(req.params.id);
   res.json({ ok: true, feed: data });
 });
 
 app.delete('/api/feeds/:id', auth.requireAuth, async (req, res) => {
   const { error } = await db.from('feeds').delete().eq('id', req.params.id);
   if (error) return res.status(500).json({ error: error.message });
+  feedCache.delete(req.params.id);
   res.json({ ok: true });
 });
 
