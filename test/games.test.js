@@ -12,7 +12,7 @@ test('home and away games read "vs" and "@", with the sport as the icon', () => 
     ev('Girls Basketball: Lakeside vs Maple Grove (Varsity)'),
   ];
   tidyGameTitles(events);
-  assert.deepStrictEqual(events.map((e) => e.title), ['@ Hillcrest Regional', 'vs Maple Grove', '@ Maple Grove']);
+  assert.deepStrictEqual(events.map((e) => e.title), ['V @ Hillcrest Regional', 'V vs Maple Grove', 'V @ Maple Grove']);
   assert.ok(events.every((e) => e.icon === '🏀'));
 });
 
@@ -31,16 +31,18 @@ test('a note after the level, like "(Time TBA)", is kept and does not count as a
     ev('Boys Soccer: TBA vs Lakeside (Freshman) (Time TBA)'),
   ];
   tidyGameTitles(events);
-  assert.deepStrictEqual(events.map((e) => e.title), ['@ Hillcrest', 'vs TBA (Time TBA)']);
+  assert.deepStrictEqual(events.map((e) => e.title), ['F @ Hillcrest', 'F vs TBA (Time TBA)']);
 });
 
-test('the level is kept only when a feed mixes levels', () => {
+test('the level leads the title, shortened, so JV and varsity games tell apart', () => {
   const events = [
     ev('Girls Basketball: Lakeside vs Hillcrest (Varsity)'),
     ev('Girls Basketball: Hillcrest vs Lakeside (Junior Varsity)'),
+    ev('Girls Basketball: Hillcrest vs Lakeside (Sophomore)'),
+    ev('Girls Basketball: Lakeside vs Oak Park'),
   ];
   tidyGameTitles(events);
-  assert.deepStrictEqual(events.map((e) => e.title), ['@ Hillcrest (Varsity)', 'vs Hillcrest (Junior Varsity)']);
+  assert.deepStrictEqual(events.map((e) => e.title), ['V @ Hillcrest', 'JV vs Hillcrest', 'Sophomore vs Hillcrest', '@ Oak Park']);
 });
 
 test('titles that are not games, and feeds of many schools, are left alone', () => {
@@ -51,7 +53,7 @@ test('titles that are not games, and feeds of many schools, are left alone', () 
     ev('Girls Basketball: Practice'),
   ];
   tidyGameTitles(mixed);
-  assert.deepStrictEqual(mixed.map((e) => e.title), ['@ Hillcrest', 'vs Hillcrest', 'Team photos', 'Girls Basketball: Practice']);
+  assert.deepStrictEqual(mixed.map((e) => e.title), ['V @ Hillcrest', 'V vs Hillcrest', 'Team photos', 'Girls Basketball: Practice']);
 
   // A league-wide calendar has no single team to be "us".
   const league = [
