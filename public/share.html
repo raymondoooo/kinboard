@@ -47,14 +47,62 @@
     footer { margin-top: 40px; text-align: center; border-top: 1px solid var(--border); padding-top: 22px; }
     footer a { color: var(--accent); text-decoration: none; font-weight: 600; }
     footer .tag { color: var(--muted); font-size: 0.82rem; display:block; margin-bottom:6px; }
+    .tb-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+    .print-ctl { display: flex; align-items: center; gap: 6px; }
+    .print-ctl select {
+      background: var(--card); color: var(--ink); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 8px; font-size: 0.82rem;
+    }
+    .print-btn {
+      background: transparent; color: var(--ink); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 12px; font-weight: 600; font-size: 0.82rem; cursor: pointer;
+    }
+    .print-head { display: none; }
+
+    /* Paper: black on white (browsers drop dark backgrounds, which left the
+       light text unreadable), two columns, a day never split across columns or
+       pages, and each person's colour kept as the bar on the left. */
+    @media print {
+      @page { margin: 12mm; }
+      :root { --ink:#000; --muted:#444; --border:#bbb; }
+      body { background: #fff; color: #000; font-size: 10pt; }
+      .topbar, .sub, .readonly-note, footer { display: none !important; }
+      .wrap { max-width: none; padding: 0; }
+      .print-head { display: block; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid #000; }
+      .print-head h1 { font-size: 15pt; margin: 0; }
+      .print-head p { margin: 2px 0 0; color: #444; font-size: 9.5pt; }
+      #agenda { column-count: 2; column-gap: 8mm; }
+      .day { break-inside: avoid; page-break-inside: avoid; margin-bottom: 8px; }
+      .day-head, .day-head.today { color: #000; font-weight: 700; font-size: 8.5pt; margin-bottom: 3px; }
+      .ev {
+        background: #fff; border: none; border-left: 3px solid; border-radius: 0;
+        padding: 1px 0 1px 6px; margin-bottom: 3px;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
+      .ev .time { flex-basis: 58px; min-width: 58px; font-size: 8.5pt; }
+      .ev .who, .ev .loc { font-size: 8.5pt; }
+      .day.not-printed { display: none; }
+    }
   </style>
 </head>
 <body>
   <div class="topbar">
     <span class="tb-name" id="tb-name">Shared calendar</span>
-    <button id="today-btn" class="today-btn" type="button" style="display:none">Today</button>
+    <div class="tb-actions">
+      <span class="print-ctl" id="print-ctl" style="display:none">
+        <select id="print-months" aria-label="How much to print">
+          <option value="1">1 month</option>
+          <option value="2">2 months</option>
+          <option value="3">3 months</option>
+          <option value="6">6 months</option>
+        </select>
+        <button id="print-btn" class="print-btn" type="button">🖨 Print</button>
+      </span>
+      <button id="today-btn" class="today-btn" type="button" style="display:none">Today</button>
+    </div>
   </div>
   <div class="wrap">
+    <div class="print-head"><h1 id="print-title"></h1><p id="print-range"></p></div>
     <p class="sub" id="cal-sub"></p>
     <p class="readonly-note">👀 View-only — you're seeing this family's upcoming events.</p>
     <div id="agenda"></div>

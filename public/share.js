@@ -31,6 +31,7 @@
           curDay = ev.date;
           dayEl = document.createElement('div');
           dayEl.className = 'day';
+          dayEl.dataset.date = ev.date;
           const label = new Date(ev.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
           const isToday = ev.date === todayStr;
           const head = document.createElement('p');
@@ -61,6 +62,8 @@
         dayEl.appendChild(row);
       }
 
+      setUpPrint(name, todayStr || occ[0].date, occ[occ.length - 1].date);
+
       // "Today" button jumps back to today's section after browsing ahead.
       const anchor = document.getElementById('today-anchor');
       const todayBtn = document.getElementById('today-btn');
@@ -69,3 +72,36 @@
         todayBtn.addEventListener('click', () => anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }));
       }
     })();
+
+    // Print the next 1–6 months. Days past the cutoff are hidden only while
+    // printing; Ctrl+P without the button prints everything shown.
+    function setUpPrint(name, from, lastDate) {
+      const ctl = document.getElementById('print-ctl');
+      const pick = document.getElementById('print-months');
+      ctl.style.display = '';
+      try { const saved = localStorage.getItem('kb-print-months'); if (saved) pick.value = saved; } catch {}
+      document.getElementById('print-title').textContent = name;
+
+      const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+      const setRange = (to) => { document.getElementById('print-range').textContent = `${fmt(from)} – ${fmt(to)}`; };
+      setRange(lastDate);
+
+      document.getElementById('print-btn').addEventListener('click', () => {
+        const months = Number(pick.value) || 1;
+        try { localStorage.setItem('kb-print-months', String(months)); } catch {}
+        // Up to, not including, the same day N months on: Dec 4 → Jan 3.
+        const end = new Date(from + 'T12:00:00');
+        end.setMonth(end.getMonth() + months);
+        end.setDate(end.getDate() - 1);
+        const endStr = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+        document.querySelectorAll('.day').forEach((el) => {
+          el.classList.toggle('not-printed', el.dataset.date > endStr);
+        });
+        setRange(endStr < lastDate ? endStr : lastDate);
+        window.print();
+      });
+      window.addEventListener('afterprint', () => {
+        document.querySelectorAll('.day.not-printed').forEach((el) => el.classList.remove('not-printed'));
+        setRange(lastDate);
+      });
+    }
