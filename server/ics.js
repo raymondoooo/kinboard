@@ -289,7 +289,9 @@ function veventForFeedOcc(fev) {
     lines.push(dateProp('DTSTART', { instant: fev.start }));
     if (fev.end && new Date(fev.end) > new Date(fev.start)) lines.push(dateProp('DTEND', { instant: fev.end }));
   }
-  lines.push(`SUMMARY:${icsEscape(fev.title)}`);
+  lines.push(`SUMMARY:${icsEscape(fev.status === 'postponed' ? `${fev.title} (Postponed)` : fev.title)}`);
+  // Postponed isn't an iCalendar status; it's in the title instead.
+  if (fev.status === 'cancelled') lines.push('STATUS:CANCELLED');
   if (fev.location) lines.push(`LOCATION:${icsEscape(fev.location)}`);
   if (Array.isArray(fev.people) && fev.people.length) lines.push(`DESCRIPTION:${icsEscape(fev.people.join(', '))}`);
   lines.push('END:VEVENT');

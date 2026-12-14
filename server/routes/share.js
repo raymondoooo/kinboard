@@ -258,6 +258,7 @@ async function collectSharedOccurrences(settings) {
         if (date < startKey || date > endKey) continue;
         occ.push({
           date, title: fev.title, all_day: !!fev.allDay, hm, timeLabel,
+          ...(fev.status ? { status: fev.status } : {}),
           people: fev.people || [], location: fev.location || null,
           color: fev.color || (fev.people && fev.people[0] && colors[fev.people[0]]) || null,
         });

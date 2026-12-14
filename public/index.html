@@ -529,6 +529,28 @@
     min-height: 44px;
   }
   #detail-duplicate:hover { background: rgba(61,214,224,0.12); }
+  #detail-hide {
+    display: none;
+    width: 100%;
+    margin-top: 8px;
+    padding: 11px;
+    background: transparent;
+    color: var(--muted, #9aa0ad);
+    border: 1px solid rgba(154,160,173,0.4);
+    border-radius: 5px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 44px;
+  }
+  #detail-hide:hover { background: rgba(154,160,173,0.12); }
+  #detail-hide:disabled { opacity: 0.45; cursor: default; }
+  /* A game the source called off: still shown, so you know it was on, but
+     struck through and faded. */
+  .event.cancelled .event-text, .agenda-event-row.cancelled .agenda-title, #detail-title.cancelled {
+    text-decoration: line-through;
+  }
+  .event.cancelled, .agenda-event-row.cancelled { opacity: 0.5; }
   .ae-more-add { display: flex; gap: 8px; }
   .ae-more-add input { flex: 1; min-width: 0; }
   .ae-more-add button { flex: 0 0 auto; width: auto; }
@@ -2031,6 +2053,7 @@
     <div id="detail-location"></div>
     <button id="detail-edit">Edit Event</button>
     <button id="detail-duplicate">Duplicate</button>
+    <button id="detail-hide">Hide from calendar</button>
     <button id="detail-delete">Delete Event</button>
     <div id="detail-delete-recurring" style="display:none">
       <button id="detail-delete-one">Delete This Only</button>

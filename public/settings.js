@@ -475,8 +475,45 @@
       item.appendChild(line2);
       item.appendChild(line3);
       item.appendChild(line4);
+      if (f.id && f.hidden && f.hidden.length) item.appendChild(hiddenList(f));
       item.appendChild(actions);
       return item;
+    }
+
+    // Events of this feed hidden from the calendar, each with Unhide.
+    function hiddenList(f) {
+      const box = document.createElement('div');
+      box.className = 'item-line';
+      box.style.cssText = 'display:block;font-size:0.85rem;color:var(--muted);';
+      const head = document.createElement('div');
+      head.textContent = `Hidden events (${f.hidden.length})`;
+      head.style.cssText = 'font-weight:600;margin:4px 0;';
+      box.appendChild(head);
+      for (const h of f.hidden) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0;';
+        const text = document.createElement('span');
+        text.style.flex = '1';
+        const when = new Date(/^\d{4}-\d{2}-\d{2}$/.test(h.start) ? h.start + 'T12:00:00' : h.start);
+        const day = isNaN(when) ? '' : when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        text.textContent = [day, h.title || '(event)'].filter(Boolean).join(' · ');
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-sm'; btn.type = 'button'; btn.textContent = 'Unhide';
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await api('DELETE', `/api/feeds/${encodeURIComponent(f.id)}/hidden/${encodeURIComponent(h.id)}`);
+            f.hidden = f.hidden.filter((x) => x.id !== h.id);
+            row.remove();
+            head.textContent = `Hidden events (${f.hidden.length})`;
+            if (!f.hidden.length) box.remove();
+            toast('It will show on the calendar again', 'ok');
+          } catch (e) { btn.disabled = false; toast(e.message, 'err'); }
+        });
+        row.appendChild(text); row.appendChild(btn);
+        box.appendChild(row);
+      }
+      return box;
     }
 
     function buildPeopleOptions(sel, current) {

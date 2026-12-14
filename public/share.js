@@ -42,7 +42,7 @@
           agenda.appendChild(dayEl);
         }
         const row = document.createElement('div');
-        row.className = 'ev';
+        row.className = 'ev' + (ev.status ? ' cancelled' : '');
         // Color-code by the event's person (member color); fall back to the
         // neutral border when there's no assigned person/color.
         row.style.borderLeftColor = ev.color || 'var(--border)';
@@ -55,7 +55,7 @@
                feed. It shouldn't be one new write path away from an injection. -->
           <span class="time">${esc(time)}</span>
           <span>
-            <span class="title">${esc(ev.title)}</span>
+            <span class="title">${esc(ev.title)}</span>${ev.status ? `<span class="who"> · ${ev.status === 'postponed' ? 'Postponed' : 'Cancelled'}</span>` : ''}
             ${(ev.people && ev.people.length) ? `<span class="who"> · ${esc(ev.people.join(', '))}</span>` : ''}
             ${ev.location ? `<span class="loc">📍 ${esc(ev.location)}</span>` : ''}
           </span>`;
