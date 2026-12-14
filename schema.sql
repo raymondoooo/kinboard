@@ -86,6 +86,19 @@ create table if not exists feeds (
   never_share    integer not null default 0                   -- exclude this feed from share links entirely
 );
 
+-- Events from a subscribed calendar that the family chose to hide (a game the
+-- school cancelled but never removed). Matched on the event's id AND its start,
+-- so a game that is later moved to a new date or time shows up again.
+create table if not exists feed_hidden_events (
+  id         text primary key,
+  feed_id    text not null,
+  event_uid  text not null,
+  start      text not null,
+  title      text,
+  hidden_at  text not null default (datetime('now')),
+  unique (feed_id, event_uid, start)
+);
+
 create table if not exists meals (
   id         text primary key,
   date       text not null,

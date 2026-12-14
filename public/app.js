@@ -237,7 +237,9 @@ function closeFeedForm() {
 
 function showEventDetail(ev) {
   detailEv = ev;
-  document.getElementById('detail-title').textContent = ev.title;
+  const titleEl = document.getElementById('detail-title');
+  titleEl.textContent = ev.title;
+  titleEl.classList.toggle('cancelled', !!ev.status);
 
   const allDay = ev.allDay === true || ev.allDay === 'true';
   let meta;
@@ -250,8 +252,15 @@ function showEventDetail(ev) {
     const datePart = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     meta = `${datePart} · ${formatTimeRange(ev.start, ev.end)}`;
   }
+  if (ev.status) meta = `${ev.status === 'postponed' ? 'Postponed' : 'Cancelled'} · ${meta}`;
   document.getElementById('detail-meta').textContent = meta;
   const canEdit = authed && !ev.feedId;
+  // Events from a subscribed calendar can't be edited or deleted, only hidden
+  // here; the feed keeps updating everything else.
+  const hideBtn = document.getElementById('detail-hide');
+  hideBtn.style.display = authed && ev.feedId ? 'block' : 'none';
+  hideBtn.disabled = false;
+  hideBtn.textContent = 'Hide from calendar';
   document.getElementById('detail-edit').style.display = canEdit ? 'block' : 'none';
   document.getElementById('detail-duplicate').style.display = canEdit ? 'block' : 'none';
   const personSpan = document.getElementById('detail-person');
@@ -1060,7 +1069,7 @@ function renderGrid() {
     const dayEvents = eventsForDay(date);
     for (const ev of dayEvents) {
       const evEl = document.createElement('div');
-      evEl.className = 'event' + (ev.allDay ? ' allday' : '');
+      evEl.className = 'event' + (ev.allDay ? ' allday' : '') + (ev.status ? ' cancelled' : '');
       evEl.dataset.uid = ev.uid || '';
       evEl.dataset.feedId = ev.feedId || '';
       evEl.dataset.start = ev.start || '';
@@ -1283,7 +1292,7 @@ function buildMonthDayList(date, today) {
 
   for (const ev of dayEvents) {
     const row = document.createElement('div');
-    row.className = 'agenda-event-row';
+    row.className = 'agenda-event-row' + (ev.status ? ' cancelled' : '');
     row.style.cursor = 'pointer';
 
     const dot = document.createElement('div');
@@ -1359,7 +1368,7 @@ function renderAgenda() {
 
     for (const ev of dayEvents) {
       const row = document.createElement('div');
-      row.className = 'agenda-event-row';
+      row.className = 'agenda-event-row' + (ev.status ? ' cancelled' : '');
       row.style.cursor = 'pointer';
 
       const dot = document.createElement('div');
@@ -2193,6 +2202,33 @@ async function init() {
     if (e.target.id === 'detail-overlay') closeDetailPopup();
   });
 
+
+  document.getElementById('detail-hide').addEventListener('click', async e => {
+    const ev = detailEv;
+    if (!ev || !ev.feedId) return;
+    if (!confirm('Hide this event? It comes back if the calendar moves it to a new date or time. You can unhide it in Settings → Calendar feeds.')) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Hiding…';
+    try {
+      const res = await apiFetch(`/api/feeds/${encodeURIComponent(ev.feedId)}/hidden`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: ev.uid, start: ev.start, title: ev.title }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Server error ${res.status}`);
+      }
+      await loadEvents();
+      render();
+      closeDetailPopup();
+    } catch (err) {
+      alert('Could not hide event: ' + err.message);
+      btn.disabled = false;
+      btn.textContent = 'Hide from calendar';
+    }
+  });
 
   document.getElementById('detail-delete').addEventListener('click', async e => {
     if (!confirm('Delete this event?')) return;

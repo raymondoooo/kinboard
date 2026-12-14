@@ -158,6 +158,11 @@ const MIGRATIONS = [
     describe: 'API keys',
     up() { /* api_keys is created by schema.sql (create table if not exists) */ },
   },
+  {
+    version: 8,
+    describe: 'Hidden events from subscribed calendars',
+    up() { /* feed_hidden_events is created by schema.sql (create table if not exists) */ },
+  },
 ];
 
 // Snapshot the database before touching its shape. Per-migration transactions

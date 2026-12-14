@@ -2,6 +2,7 @@
 // as they did with dotenv; a missing file is normal (Docker installs have none).
 try { process.loadEnvFile(); } catch (err) { if (err.code !== 'ENOENT') throw err; }
 
+const crypto = require('crypto');
 const fs = require('fs');
 const express = require('express');
 const path = require('path');
@@ -775,7 +776,44 @@ function clipToWindow(events, windowStart, windowEnd) {
   });
 }
 
-async function fetchFeedEvents(feed, reqStart, reqEnd, memberColors = {}, personNames = [], categoryNames = []) {
+// A game the source called off. Many calendars set STATUS:CANCELLED; many
+// others (school sports sites especially) only put it in the title, as
+// "CANCELLED - Boys Basketball: …" or "… (Postponed)". The word is taken out
+// of the title, so the game still reads normally, and kept as `status` for the
+// calendar to strike it through.
+const CANCEL_WORD = '(cancel+ed|postponed|ppd)\\b';
+const CANCEL_PREFIX = new RegExp(`^\\s*[\\[(]?\\s*${CANCEL_WORD}\\s*[\\])]?\\s*[-:\u2013\u2014]*\\s*`, 'i');
+// At the end only in brackets or after a dash ("… (PPD)", "… - Cancelled"),
+// so a title like "What got cancelled" is left alone.
+const CANCEL_SUFFIX = new RegExp(`\\s*(?:[-\u2013\u2014]\\s*[\\[(]?|[\\[(])\\s*${CANCEL_WORD}\\s*[\\])]?\\s*$`, 'i');
+
+function cancelState(title, icalStatus) {
+  let status = String(icalStatus || '').toUpperCase() === 'CANCELLED' ? 'cancelled' : null;
+  for (const re of [CANCEL_PREFIX, CANCEL_SUFFIX]) {
+    const m = re.exec(title);
+    if (!m || m[0].length === title.length) continue; // a title that is only "Cancelled" stays as it is
+    title = title.replace(re, '').trim();
+    status = /^cancel/i.test(m[1]) ? 'cancelled' : (status || 'postponed');
+  }
+  return { title, status };
+}
+
+// The events of one feed the family hid, keyed by "uid|start".
+function hiddenKeys(feedId) {
+  const rows = db.raw.prepare('SELECT event_uid, start FROM feed_hidden_events WHERE feed_id = ?').all(feedId);
+  return new Set(rows.map((r) => `${r.event_uid}|${r.start}`));
+}
+
+// Hidden events are dropped here, after the cache, so hiding or unhiding one
+// shows on the next load instead of when the feed is next fetched. Every
+// reader (calendar, reminders, share page and .ics) comes through here.
+async function fetchFeedEvents(feed, ...rest) {
+  const events = await fetchFeedEventsUnfiltered(feed, ...rest);
+  const hidden = hiddenKeys(feed.id);
+  return hidden.size ? events.filter((e) => !hidden.has(`${e.uid}|${e.start}`)) : events;
+}
+
+async function fetchFeedEventsUnfiltered(feed, reqStart, reqEnd, memberColors = {}, personNames = [], categoryNames = []) {
   const cached = feedCache.get(feed.id);
   if (cached && Date.now() - cached.fetchedAt < FEED_CACHE_TTL) {
     return clipToWindow(cached.events, reqStart, reqEnd);
@@ -825,11 +863,12 @@ async function fetchFeedEvents(feed, reqStart, reqEnd, memberColors = {}, person
     // Drop the occurrence rather than take the calendar down with it.
     if (!asDate(startD)) return;
     if (!asDate(endD)) endD = startD;
-    const title = (String(src.summary || '')).trim() || '(No title)';
+    const { title, status } = cancelState((String(src.summary || '')).trim() || '(No title)', src.status);
     const desc  = (String(src.description || '')).trim();
     const { people, color } = attribute(title, desc);
     events.push({
       uid, title, allDay, people, color, icon, category, feedId: feed.id,
+      ...(status ? { status } : {}),
       location: String(src.location || ''),
       start: allDay ? allDayStart(startD) : startD.toISOString(),
       end:   allDay ? allDayEnd(startD, endD) : endD.toISOString(),
@@ -1400,7 +1439,33 @@ app.get('/api/feeds', auth.requireAuth, async (req, res) => {
     .select('id, url, name, display_name, fixed_person, color, emoji, category, never_share')
     .order('name', { ascending: true });
   if (error) return res.status(500).json({ error: error.message });
+  const hidden = db.raw.prepare(
+    'SELECT id, feed_id, event_uid, start, title FROM feed_hidden_events ORDER BY start'
+  ).all();
+  for (const f of data || []) f.hidden = hidden.filter((h) => h.feed_id === f.id);
   res.json({ feeds: data });
+});
+
+// Hide one event of a subscribed calendar. The feed itself is untouched, so
+// every other change it brings still comes through, and if the source later
+// moves this event to a new start it is a different event and shows again.
+app.post('/api/feeds/:id/hidden', auth.requireAuth, (req, res) => {
+  const feed = db.raw.prepare('SELECT id FROM feeds WHERE id = ?').get(req.params.id);
+  if (!feed) return res.status(404).json({ error: 'Feed not found' });
+  const uid = typeof req.body.uid === 'string' ? req.body.uid.slice(0, 500) : '';
+  const start = typeof req.body.start === 'string' ? req.body.start.slice(0, 40) : '';
+  if (!uid.startsWith(`f${feed.id}-`) || !start) return res.status(400).json({ error: 'uid and start of an event from this feed are required' });
+  const title = typeof req.body.title === 'string' ? req.body.title.slice(0, 200) : null;
+  db.raw.prepare(
+    'INSERT OR IGNORE INTO feed_hidden_events (id, feed_id, event_uid, start, title) VALUES (?, ?, ?, ?, ?)'
+  ).run(crypto.randomUUID(), feed.id, uid, start, title);
+  res.json({ ok: true });
+});
+
+app.delete('/api/feeds/:id/hidden/:hiddenId', auth.requireAuth, (req, res) => {
+  const r = db.raw.prepare('DELETE FROM feed_hidden_events WHERE id = ? AND feed_id = ?').run(req.params.hiddenId, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'Not found' });
+  res.json({ ok: true });
 });
 
 app.post('/api/feeds', auth.requireAuth, async (req, res) => {
@@ -1473,6 +1538,7 @@ app.delete('/api/feeds/:id', auth.requireAuth, async (req, res) => {
   const { error } = await db.from('feeds').delete().eq('id', req.params.id);
   if (error) return res.status(500).json({ error: error.message });
   feedCache.delete(req.params.id);
+  db.raw.prepare('DELETE FROM feed_hidden_events WHERE feed_id = ?').run(req.params.id);
   res.json({ ok: true });
 });
 

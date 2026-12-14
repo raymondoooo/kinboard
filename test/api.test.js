@@ -310,3 +310,64 @@ test('feeds: a link is tried before it is saved, and a bad one says why', async 
   assert.strictEqual(webcal.status, 422, 'webcal becomes https, which this plain-HTTP test server cannot answer');
   assert.match(webcal.json.error, /could not reach|refused|error/);
 });
+
+test('feeds: cancelled events are marked, and any event can be hidden and unhidden', async (t) => {
+  const srv = await startServer(t);
+  const owner = await setUp(srv);
+
+  const day = soon().replace(/-/g, '');
+  const vevent = (uid, summary, extra = '') =>
+    `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${day}T220000Z\r\nDTEND:${day}T233000Z\r\nSUMMARY:${summary}\r\n${extra}END:VEVENT\r\n`;
+  let body = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n' +
+    vevent('a', 'CANCELLED - Team game vs Hillcrest') +
+    vevent('b', 'Team game vs Oak Park', 'STATUS:CANCELLED\r\n') +
+    vevent('c', 'Team game vs Pine Ridge (Postponed)') +
+    vevent('d', 'Team game vs Maple Grove') +
+    'END:VCALENDAR\r\n';
+  const http = require('node:http');
+  const feedSrv = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/calendar' }); res.end(body); });
+  await new Promise((r) => feedSrv.listen(0, '127.0.0.1', r));
+  t.after(() => feedSrv.close());
+
+  const added = await owner('POST', '/api/feeds', { body: { url: `http://127.0.0.1:${feedSrv.address().port}/t.ics`, label: 'Team' } });
+  assert.strictEqual(added.status, 200, added.text);
+  const feedId = added.json.feed.id;
+  const feedEvents = async () => (await owner('GET', '/api/events')).json.events.filter((e) => e.feedId === feedId);
+
+  const byTitle = Object.fromEntries((await feedEvents()).map((e) => [e.title, e]));
+  assert.strictEqual(byTitle['Team game vs Hillcrest'].status, 'cancelled', 'the word comes out of the title');
+  assert.strictEqual(byTitle['Team game vs Oak Park'].status, 'cancelled');
+  assert.strictEqual(byTitle['Team game vs Pine Ridge'].status, 'postponed');
+  assert.strictEqual(byTitle['Team game vs Maple Grove'].status, undefined);
+
+  // Hide one; it goes, the others stay.
+  const target = byTitle['Team game vs Maple Grove'];
+  const hid = await owner('POST', `/api/feeds/${feedId}/hidden`, { body: { uid: target.uid, start: target.start, title: target.title } });
+  assert.strictEqual(hid.status, 200, hid.text);
+  assert.ok(!(await feedEvents()).some((e) => e.title === 'Team game vs Maple Grove'));
+  assert.strictEqual((await feedEvents()).length, 3);
+
+  // An event of another feed can't be hidden through this one.
+  const wrong = await owner('POST', `/api/feeds/${feedId}/hidden`, { body: { uid: 'fsomething-else', start: target.start } });
+  assert.strictEqual(wrong.status, 400);
+
+  // Settings lists it, and Unhide brings it back.
+  const listed = (await owner('GET', '/api/feeds')).json.feeds[0].hidden;
+  assert.strictEqual(listed.length, 1);
+  assert.strictEqual(listed[0].title, 'Team game vs Maple Grove');
+  assert.strictEqual((await owner('DELETE', `/api/feeds/${feedId}/hidden/${listed[0].id}`)).status, 200);
+  assert.ok((await feedEvents()).some((e) => e.title === 'Team game vs Maple Grove'));
+
+  // Hidden again, then the source moves the game: it shows again at its new time.
+  await owner('POST', `/api/feeds/${feedId}/hidden`, { body: { uid: target.uid, start: target.start, title: target.title } });
+  body = body.replace(`UID:d\r\nDTSTART:${day}T220000Z\r\nDTEND:${day}T233000Z`, `UID:d\r\nDTSTART:${day}T200000Z\r\nDTEND:${day}T213000Z`);
+  const r = await owner('PATCH', `/api/feeds/${feedId}`, { body: { url: `http://127.0.0.1:${feedSrv.address().port}/t2.ics` } });
+  assert.strictEqual(r.status, 200, r.text); // a new link drops the cached copy, standing in for the cache running out
+  const moved = (await feedEvents()).find((e) => e.title === 'Team game vs Maple Grove');
+  assert.ok(moved, 'a moved event is a change worth seeing');
+  assert.notStrictEqual(moved.start, target.start);
+
+  // Hidden events go with their feed.
+  assert.strictEqual((await owner('DELETE', `/api/feeds/${feedId}`)).status, 200);
+  assert.strictEqual((await owner('GET', '/api/feeds')).json.feeds.length, 0);
+});

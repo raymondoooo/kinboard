@@ -213,6 +213,7 @@ async function feedOccurrencesForDates(dateKeys) {
   const tz = (getSettings() || {}).time_zone || 'America/New_York';
   const out = [];
   for (const fev of arrays.flat()) {
+    if (fev.status) continue; // called off: no reminder, not in the digest
     const local = feedStartToLocal(fev, tz);
     if (!local || !wanted.has(local.date)) continue;
     out.push({
