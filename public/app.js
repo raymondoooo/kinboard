@@ -895,6 +895,13 @@ function eventsForDay(date) {
     // event would silently vanish from every day (this happened before).
     const evStart = new Date(ev.start);
     const evEnd   = new Date(ev.end);
+    // A timed event that runs past midnight (a 9PM game ending at 12:30AM)
+    // belongs to the day it starts: showing it again the next morning read as
+    // a second game. Only something timed that lasts a day or more (a trip
+    // entered with times) still spans the days it covers.
+    if (!ev.allDay && evEnd - evStart < 24 * 3600_000) {
+      return evStart >= dayStart && evStart < dayEnd;
+    }
     // Event overlaps this day if it starts before dayEnd and ends after dayStart
     return evStart < dayEnd && evEnd > dayStart;
   }).sort((a, b) => {
