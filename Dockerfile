@@ -11,7 +11,7 @@
 # meant running a maintenance-mode runtime until it goes EOL. 26 also works
 # now, but it is Current rather than LTS and this image ships to other
 # people's houses, so it stays on LTS.
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 
 RUN apk add --no-cache python3 make g++
 
@@ -23,7 +23,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # ── Runtime stage ───────────────────────────────────────────────────────────
-FROM node:24-alpine
+FROM node:25-alpine
 
 # Patch the base image's own packages before adding anything to it. node:22-alpine
 # is rebuilt on Node's schedule, not Alpine's, so it lags security updates by days
